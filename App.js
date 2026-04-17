@@ -292,6 +292,113 @@ export default function App() {
         setExpression(expression + ',');
     };
 
+    // Token-based cursor navigation
+    const moveLeftByToken = () => {
+        if (cursorPos <= 0) {
+            setCursorPos(0);
+            return;
+        }
+
+        let newPos = cursorPos - 1;
+        const char = expression[newPos];
+
+        // Multi-character functions and keywords
+        const functions = ['sin', 'cos', 'tan', 'sqrt', 'asin', 'acos', 'atan', 'log', 'ln', 'root', 'exp'];
+        
+        // Check if we're at the end of a function name
+        for (let func of functions) {
+            if (newPos >= func.length - 1) {
+                const substr = expression.substring(newPos - func.length + 1, newPos + 1);
+                if (substr === func) {
+                    setCursorPos(newPos - func.length + 1);
+                    return;
+                }
+            }
+        }
+
+        // Check for multi-char operators and symbols
+        if (newPos > 0) {
+            const twoChar = expression.substring(newPos - 1, newPos + 1);
+            if (['**', '!', 'e^', 'π', '==', '!=', '<=', '>='].includes(twoChar) || twoChar[0] === 'e' || twoChar[0] === 'π') {
+                newPos -= 1;
+            }
+        }
+
+        // Skip whitespace to the left
+        while (newPos > 0 && expression[newPos - 1] === ' ') {
+            newPos--;
+        }
+
+        // Move to start of current token (word/number/operator)
+        if (/[0-9\.]/.test(expression[newPos])) {
+            // Number: move to start of number
+            while (newPos > 0 && /[0-9\.]/.test(expression[newPos - 1])) {
+                newPos--;
+            }
+        } else if (/[a-zA-Z]/.test(expression[newPos])) {
+            // Letter: move to start of word
+            while (newPos > 0 && /[a-zA-Z]/.test(expression[newPos - 1])) {
+                newPos--;
+            }
+        }
+        // else: single character operators stay as is
+
+        setCursorPos(newPos);
+    };
+
+    const moveRightByToken = () => {
+        if (cursorPos >= expression.length) {
+            setCursorPos(expression.length);
+            return;
+        }
+
+        let newPos = cursorPos;
+        const char = expression[newPos];
+
+        // Multi-character functions and keywords
+        const functions = ['sin', 'cos', 'tan', 'sqrt', 'asin', 'acos', 'atan', 'log', 'ln', 'root', 'exp'];
+
+        // Check if we're starting a function name
+        for (let func of functions) {
+            if (expression.substring(newPos, newPos + func.length) === func) {
+                setCursorPos(newPos + func.length);
+                return;
+            }
+        }
+
+        // Handle two-character blocks
+        if (newPos + 1 < expression.length) {
+            const twoChar = expression.substring(newPos, newPos + 2);
+            if (['**', 'e^', '==', '!=', '<=', '>='].includes(twoChar)) {
+                newPos += 2;
+                setCursorPos(newPos);
+                return;
+            }
+        }
+
+        if (char === ' ') {
+            // Skip whitespace
+            while (newPos < expression.length && expression[newPos] === ' ') {
+                newPos++;
+            }
+        } else if (/[0-9\.]/.test(char)) {
+            // Number: move to end of number
+            while (newPos < expression.length && /[0-9\.]/.test(expression[newPos])) {
+                newPos++;
+            }
+        } else if (/[a-zA-Z]/.test(char)) {
+            // Letter: move to end of word
+            while (newPos < expression.length && /[a-zA-Z]/.test(expression[newPos])) {
+                newPos++;
+            }
+        } else {
+            // Single character operator/symbol
+            newPos++;
+        }
+
+        setCursorPos(newPos);
+    };
+
     const loadHistoryItem = (index) => {
         if (index >= 0 && index < history.length) {
             setHistoryIndex(index);
@@ -334,7 +441,7 @@ export default function App() {
         }
         // Prevent multiple operators in a row
         const lastChar = expression.trim().slice(-1);
-        if (lastChar && !lastChar.match(/[0-9\.\)!]/)) {
+        if (lastChar && !lastChar.match(/[0-9\.\)!πe]/)) {
             return;
         }
 
@@ -443,7 +550,7 @@ export default function App() {
 
         while (i < expr.length) {
             // Check for sin(
-            if (expr.substr(i, 4) === 'sin(') {
+            if (expr.substr(i, 4) === 'sin(' && expr[i-1] !== 'a') {
                 result += 'Math.sin(d2r(';
                 i += 4;
                 // Find matching closing paren
@@ -455,7 +562,7 @@ export default function App() {
                     i++;
                 }
                 result += expr.substring(argStart, i - 1) + '))';
-            } else if (expr.substr(i, 4) === 'cos(') {
+            } else if (expr.substr(i, 4) === 'cos(' && expr[i-1] !== 'a') {
                 result += 'Math.cos(d2r(';
                 i += 4;
                 let parenCount = 1;
@@ -466,7 +573,7 @@ export default function App() {
                     i++;
                 }
                 result += expr.substring(argStart, i - 1) + '))';
-            } else if (expr.substr(i, 4) === 'tan(') {
+            } else if (expr.substr(i, 4) === 'tan(' && expr[i-1] !== 'a') {
                 result += 'Math.tan(d2r(';
                 i += 4;
                 let parenCount = 1;
@@ -490,14 +597,52 @@ export default function App() {
         if (!expression) return;
 
         try {
+            // Validate expression format before evaluation
+            const expr = expression.trim();
+            
+            // Check for invalid starting characters
+            if (/^[+*/%)]/.test(expr)) {
+                throw new Error('Invalid: starts with operator');
+            }
+            
+            // Check for invalid ending characters
+            if (/[+\-*/%^(,]$/.test(expr)) {
+                throw new Error('Invalid: ends with operator');
+            }
+            
+            // Check for consecutive operators (but allow minus after operator for negative numbers)
+            if (/[+*/%^]\s*[+*/%^]/.test(expr)) {
+                throw new Error('Consecutive operators');
+            }
+            
+            // Check for invalid characters
+            if (/[^0-9+\-*/%^().\w°π!,\s]/.test(expr)) {
+                throw new Error('Invalid characters');
+            }
+            
+            // Check for standalone comma (not inside function)
+            let parenDepth = 0;
+            for (let i = 0; i < expr.length; i++) {
+                if (expr[i] === '(') parenDepth++;
+                if (expr[i] === ')') parenDepth--;
+                if (expr[i] === ',' && parenDepth === 0) {
+                    throw new Error('Comma only in functions');
+                }
+            }
+            
+            // Check for balanced parentheses
+            let parenCount = 0;
+            for (let char of expr) {
+                if (char === '(') parenCount++;
+                if (char === ')') parenCount--;
+                if (parenCount < 0) {
+                    throw new Error('Unmatched )');
+                }
+            }
+
             // Auto-close unclosed parentheses
             let autoClosedExpr = expression;
-            let openParens = 0;
-
-            for (let char of autoClosedExpr) {
-                if (char === '(') openParens++;
-                if (char === ')') openParens--;
-            }
+            let openParens = parenCount;
 
             // Add closing parentheses if needed
             while (openParens > 0) {
@@ -542,17 +687,25 @@ export default function App() {
             // Validate asin and acos inputs
             const asinMatch = evalExpr.match(/Math\.asin\(([^)]+)\)/);
             if (asinMatch) {
-                const value = parseFloat(asinMatch[1]);
-                if (isNaN(value) || value < -1 || value > 1) {
-                    throw new Error('asin() input must be between -1 and 1');
+                try {
+                    const value = parseFloat(asinMatch[1]);
+                    if (isNaN(value) || value < -1 || value > 1) {
+                        throw new Error('asin: -1 to 1 only');
+                    }
+                } catch (e) {
+                    throw new Error('asin error');
                 }
             }
 
             const acosMatch = evalExpr.match(/Math\.acos\(([^)]+)\)/);
             if (acosMatch) {
-                const value = parseFloat(acosMatch[1]);
-                if (isNaN(value) || value < -1 || value > 1) {
-                    throw new Error('acos() input must be between -1 and 1');
+                try {
+                    const value = parseFloat(acosMatch[1]);
+                    if (isNaN(value) || value < -1 || value > 1) {
+                        throw new Error('acos: -1 to 1 only');
+                    }
+                } catch (e) {
+                    throw new Error('acos error');
                 }
             }
 
@@ -567,21 +720,27 @@ export default function App() {
             });
 
             // Handle factorial
-            evalExpr = evalExpr.replace(/(\d+|\([^()]*\))!/g, (match, expr) => {
+            evalExpr = evalExpr.replace(/(\d+(?:[.,]\d+)?|\([^()]*\))!/g, (match, expr) => {
                 try {
                     let n;
 
                     if (expr.startsWith('(') && expr.endsWith(')')) {
                         const innerExpr = expr.substring(1, expr.length - 1);
                         // [FIX 2] Pass Math and d2r into the inner Function's scope
-                        n = Function('Math', 'd2r', '"use strict"; return (' + innerExpr + ')')(Math, d2r);
+                        try {
+                            n = Function('Math', 'd2r', '"use strict"; return (' + innerExpr + ')')(Math, d2r);
+                        } catch (e) {
+                            throw new Error('Invalid expression in factorial');
+                        }
                     } else {
-                        n = parseInt(expr);
+                        // Convert comma to dot for decimal parsing
+                        n = parseFloat(expr.replace(',', '.'));
                     }
 
-                    if (n < 0) throw new Error('Factorial of negative number');
-                    if (!Number.isInteger(n)) throw new Error('Factorial requires integer');
-                    if (n > 170) throw new Error(`Factorial of ${n} too large (> 170)`);
+                    if (isNaN(n)) throw new Error('Not a number');
+                    if (n < 0) throw new Error('Negative not allowed');
+                    if (!Number.isInteger(n)) throw new Error('Decimal not allowed');
+                    if (n > 170) throw new Error('Too large');
 
                     const result = calculateFactorial(n);
                     return result.toString();
@@ -592,12 +751,25 @@ export default function App() {
 
             // Check for division by zero
             if (/\/\s*0(?![0-9])/.test(evalExpr)) {
-                setResult('Error: Divide by zero');
+                setResult('Error: Division by zero');
                 return;
             }
 
             // Evaluate final expression
-            const calculated = Function('Math', 'd2r', '"use strict"; return (' + evalExpr + ')')(Math, d2r);
+            let calculated;
+            try {
+                calculated = Function('Math', 'd2r', '"use strict"; return (' + evalExpr + ')')(Math, d2r);
+            } catch (e) {
+                throw new Error('Invalid mathematical expression: ' + e.message);
+            }
+            
+            // Check for NaN or Infinity results
+            if (isNaN(calculated)) {
+                throw new Error('Result is not a number (NaN)');
+            }
+            if (!isFinite(calculated)) {
+                throw new Error('Result is infinity');
+            }
 
             const formattedResult = formatLargeNumber(calculated);
             setResult(formattedResult);
@@ -606,7 +778,20 @@ export default function App() {
             setExpression('');
 
         } catch (error) {
-            setResult(`Error: ${error.message || 'Invalid expression'}`);
+            let errorMsg = error.message || 'Invalid';
+            
+            // Clean up error messages for common issues
+            if (errorMsg.includes('Unexpected token')) {
+                errorMsg = 'Syntax error';
+            } else if (errorMsg.includes('is not defined')) {
+                errorMsg = 'Unknown function';
+            } else if (errorMsg.includes('Maximum call stack')) {
+                errorMsg = 'Too complex';
+            } else if (errorMsg.includes('Division by zero')) {
+                errorMsg = '÷0 not allowed';
+            }
+            
+            setResult(`Error: ${errorMsg}`);
             console.error('Calculation error:', error);
         }
     };
@@ -632,15 +817,165 @@ export default function App() {
         }
     };
 
-    const handleBackspace = () => {
-        // If in edit mode, delete character before cursor
+const handleBackspace = () => {
+        // If in edit mode, delete token before cursor
         if (showEditMode && cursorPos > 0) {
-            const newExpr = expression.substring(0, cursorPos - 1) + expression.substring(cursorPos);
-            setExpression(newExpr);
-            setCursorPos(cursorPos - 1);
+            deleteTokenBeforeCursor();
         } else if (!showEditMode) {
-            setExpression(expression.slice(0, -1));
+            // Un sabhi functions ki list jo ek baar mein delete hone chahiye
+            const specialTokens = [
+                'asin(', 'acos(', 'atan(', 
+                'sin(', 'cos(', 'tan(', 
+                'sqrt(', 'root(', 'log(', 
+                'ln(', 'e^(', 'C(', 'P('
+            ];
+
+            // Check karo ki kya expression kisi special token se end ho raha hai
+            let matchedToken = specialTokens.find(token => expression.endsWith(token));
+
+            if (matchedToken) {
+                // Agar match mil gaya, toh poore word ko ek saath hata do
+                setExpression(expression.slice(0, -matchedToken.length));
+            } else {
+                // Warna normal ek character hatao
+                setExpression(expression.slice(0, -1));
+            }
         }
+    };
+
+    // Delete entire token before cursor (for edit mode)
+    const deleteTokenBeforeCursor = () => {
+        if (cursorPos <= 0) return;
+
+        let deleteStart = cursorPos - 1;
+        const char = expression[deleteStart];
+
+        // Multi-character functions and keywords
+        const functions = ['sin', 'cos', 'tan', 'sqrt', 'asin', 'acos', 'atan', 'log', 'ln', 'root', 'exp'];
+        
+        // For letters, find the entire word and check if it's a function
+        if (/[a-zA-Z]/.test(expression[deleteStart])) {
+            // Find start of word
+            let wordStart = deleteStart;
+            while (wordStart > 0 && /[a-zA-Z]/.test(expression[wordStart - 1])) {
+                wordStart--;
+            }
+            // Find end of word
+            let wordEnd = deleteStart;
+            while (wordEnd < expression.length && /[a-zA-Z]/.test(expression[wordEnd])) {
+                wordEnd++;
+            }
+            
+            const word = expression.substring(wordStart, wordEnd);
+            
+            // Delete the entire word (whether it's a function or not)
+            const newExpr = expression.substring(0, wordStart) + expression.substring(wordEnd);
+            setExpression(newExpr);
+            setCursorPos(wordStart);
+            return;
+        }
+
+        // Check if we're at the end of a multi-char operator
+        if (deleteStart > 0) {
+            const twoChar = expression.substring(deleteStart - 1, deleteStart + 1);
+            if (['**', '==', '!=', '<=', '>='].includes(twoChar)) {
+                const newExpr = expression.substring(0, deleteStart - 1) + expression.substring(deleteStart + 1);
+                setExpression(newExpr);
+                setCursorPos(deleteStart - 1);
+                return;
+            }
+        }
+
+        // Delete number (all consecutive digits/decimals)
+        if (/[0-9\.]/.test(expression[deleteStart])) {
+            let startPos = deleteStart;
+            // Find start of number
+            while (startPos > 0 && /[0-9\.]/.test(expression[startPos - 1])) {
+                startPos--;
+            }
+            const newExpr = expression.substring(0, startPos) + expression.substring(deleteStart + 1);
+            setExpression(newExpr);
+            setCursorPos(startPos);
+            return;
+        }
+
+        // Single character operator/symbol
+        const newExpr = expression.substring(0, deleteStart) + expression.substring(deleteStart + 1);
+        setExpression(newExpr);
+        setCursorPos(deleteStart);
+    };
+
+    // Delete entire token at cursor position (for edit mode Delete button)
+    const deleteTokenAtCursor = () => {
+        if (cursorPos >= expression.length) return;
+
+        let deleteStart = cursorPos;
+        const char = expression[deleteStart];
+
+        // Multi-character functions and keywords
+        const functions = ['sin', 'cos', 'tan', 'sqrt', 'asin', 'acos', 'atan', 'log', 'ln', 'root', 'exp'];
+        
+        // For letters, first check if we're inside a function name and delete the whole function
+        if (/[a-zA-Z]/.test(expression[deleteStart])) {
+            // Find start of word
+            let wordStart = deleteStart;
+            while (wordStart > 0 && /[a-zA-Z]/.test(expression[wordStart - 1])) {
+                wordStart--;
+            }
+            // Find end of word
+            let wordEnd = deleteStart;
+            while (wordEnd < expression.length && /[a-zA-Z]/.test(expression[wordEnd])) {
+                wordEnd++;
+            }
+            
+            const word = expression.substring(wordStart, wordEnd);
+            
+            // Check if this word is a function name
+            if (functions.includes(word)) {
+                const newExpr = expression.substring(0, wordStart) + expression.substring(wordEnd);
+                setExpression(newExpr);
+                return;
+            }
+            
+            // Otherwise just delete the word from cursor onwards
+            const newExpr = expression.substring(0, deleteStart) + expression.substring(wordEnd);
+            setExpression(newExpr);
+            return;
+        }
+
+        // Check if we're starting a function name
+        for (let func of functions) {
+            if (expression.substring(cursorPos, cursorPos + func.length) === func) {
+                const newExpr = expression.substring(0, cursorPos) + expression.substring(cursorPos + func.length);
+                setExpression(newExpr);
+                return;
+            }
+        }
+
+        // Check for multi-char operators
+        if (cursorPos + 1 < expression.length) {
+            const twoChar = expression.substring(cursorPos, cursorPos + 2);
+            if (['**', '==', '!=', '<=', '>='].includes(twoChar)) {
+                const newExpr = expression.substring(0, cursorPos) + expression.substring(cursorPos + 2);
+                setExpression(newExpr);
+                return;
+            }
+        }
+
+        // Delete number (all consecutive digits/decimals from cursor)
+        if (/[0-9\.]/.test(expression[deleteStart])) {
+            let endPos = deleteStart;
+            while (endPos < expression.length && /[0-9\.]/.test(expression[endPos])) {
+                endPos++;
+            }
+            const newExpr = expression.substring(0, deleteStart) + expression.substring(endPos);
+            setExpression(newExpr);
+            return;
+        }
+
+        // Single character operator/symbol
+        const newExpr = expression.substring(0, deleteStart) + expression.substring(deleteStart + 1);
+        setExpression(newExpr);
     };
 
     const handleDeleteCharAt = (index) => {
@@ -724,33 +1059,35 @@ export default function App() {
         },
         display: {
             backgroundColor: colors.display,
-            padding: 20,
             marginBottom: 5,
         },
         expressionText: {
             color: colors.text,
-            fontSize: 24,
             textAlign: 'right',
             marginBottom: 10,
             minHeight: 30,
         },
         resultText: {
             color: colors.text,
-            fontSize: 32,
             fontWeight: 'bold',
             textAlign: 'right',
             minHeight: 40,
         },
+        errorText: {
+            color: '#ff3b30',
+            fontWeight: '600',
+            textAlign: 'right',
+            minHeight: 40,
+            lineHeight: 18,
+        },
         button: {
             backgroundColor: colors.buttonBg,
             borderRadius: 10,
-            margin: 5,
             justifyContent: 'center',
             alignItems: 'center',
         },
         buttonText: {
             color: colors.text,
-            fontSize: 18,
             fontWeight: '600',
         },
         operatorButton: {
@@ -876,7 +1213,38 @@ export default function App() {
     };
 
     const screenWidth = Dimensions.get('window').width;
+    const screenHeight = Dimensions.get('window').height;
+    
+    // Responsive breakpoints
+    const isSmallScreen = screenWidth < 375;
+    const isMediumScreen = screenWidth >= 375 && screenWidth < 768;
+    const isLargeScreen = screenWidth >= 768;
+    
+    // Responsive font sizes
+    const responsiveFontSizes = {
+        displayExpression: isSmallScreen ? 18 : isMediumScreen ? 24 : 28,
+        displayResult: isSmallScreen ? 24 : isMediumScreen ? 32 : 40,
+        buttonText: isSmallScreen ? 14 : isMediumScreen ? 18 : 22,
+        topBarText: isSmallScreen ? 12 : isMediumScreen ? 14 : 16,
+        errorText: isSmallScreen ? 12 : 14,
+    };
+    
+    // Responsive padding
+    const responsivePadding = {
+        display: isSmallScreen ? 12 : 20,
+        horizontal: isSmallScreen ? 8 : 10,
+        vertical: isSmallScreen ? 6 : 8,
+        controlPanel: isSmallScreen ? 8 : 15,
+        button: isSmallScreen ? 5 : 8,
+    };
+    
+    // Responsive button dimensions
     const buttonWidth = (screenWidth - 50) / 4;
+    const buttonHeight = isSmallScreen ? 50 : isMediumScreen ? 60 : 70;
+    const buttonMargin = isSmallScreen ? 3 : 5;
+    
+    // Responsive icon sizes
+    const iconSize = isSmallScreen ? 16 : 20;
 
     return (
         <SafeAreaView style={theme.container}>
@@ -886,9 +1254,9 @@ export default function App() {
                     style={{
                         borderBottomWidth: 1,
                         borderBottomColor: colors.buttonBg,
-                        paddingHorizontal: 10,
-                        paddingVertical: 8,
-                        paddingTop: 30,
+                        paddingHorizontal: responsivePadding.horizontal,
+                        paddingVertical: responsivePadding.vertical,
+                        paddingTop: isSmallScreen ? 20 : 30,
                     }}
                 >
                 {/* Row 1: Mode, RAD/DEG, Theme, History */}
@@ -897,13 +1265,14 @@ export default function App() {
                         flexDirection: 'row',
                         justifyContent: 'space-between',
                         alignItems: 'center',
-                        marginBottom: 8,
+                        marginBottom: responsivePadding.vertical,
+                        flexWrap: 'wrap',
                     }}
                 >
                     <TouchableOpacity
                         style={{
-                            paddingVertical: 10,
-                            paddingHorizontal: 14,
+                            paddingVertical: responsivePadding.vertical,
+                            paddingHorizontal: isSmallScreen ? 10 : 14,
                             backgroundColor: isScientific ? colors.buttonOperator : colors.buttonBg,
                             borderRadius: 10,
                         }}
@@ -913,7 +1282,7 @@ export default function App() {
                             style={{
                                 color: isScientific ? '#ffffff' : colors.text,
                                 fontWeight: 'bold',
-                                fontSize: 14,
+                                fontSize: responsiveFontSizes.topBarText,
                                 textAlign: 'center',
                             }}
                         >
@@ -923,7 +1292,7 @@ export default function App() {
                             style={{
                                 color: isScientific ? '#ffffff' : colors.text,
                                 fontWeight: '400',
-                                fontSize: 10,
+                                fontSize: isSmallScreen ? 8 : 10,
                                 textAlign: 'center',
                                 opacity: 0.8,
                             }}
@@ -935,8 +1304,8 @@ export default function App() {
                     {isScientific && (
                         <TouchableOpacity
                             style={{
-                                paddingVertical: 10,
-                                paddingHorizontal: 14,
+                                paddingVertical: responsivePadding.vertical,
+                                paddingHorizontal: isSmallScreen ? 10 : 14,
                                 backgroundColor: isRadian ? colors.buttonOperator : colors.buttonBg,
                                 borderRadius: 10,
                             }}
@@ -946,7 +1315,7 @@ export default function App() {
                                 style={{
                                     color: isRadian ? '#ffffff' : colors.text,
                                     fontWeight: 'bold',
-                                    fontSize: 14,
+                                    fontSize: responsiveFontSizes.topBarText,
                                 }}
                             >
                                 {isRadian ? 'RAD' : 'DEG'}
@@ -956,28 +1325,28 @@ export default function App() {
 
                     <TouchableOpacity
                         style={{
-                            paddingVertical: 10,
-                            paddingHorizontal: 14,
+                            paddingVertical: responsivePadding.vertical,
+                            paddingHorizontal: isSmallScreen ? 10 : 14,
                             backgroundColor: colors.buttonBg,
                             borderRadius: 10,
                         }}
                         onPress={() => setIsDark(!isDark)}
                     >
-                        <Text style={{ color: colors.text, fontWeight: '600', fontSize: 20 }}>
+                        <Text style={{ color: colors.text, fontWeight: '600', fontSize: iconSize }}>
                             {isDark ? '🌙' : '☀️'}
                         </Text>
                     </TouchableOpacity>
 
                     <TouchableOpacity
                         style={{
-                            paddingVertical: 10,
-                            paddingHorizontal: 14,
+                            paddingVertical: responsivePadding.vertical,
+                            paddingHorizontal: isSmallScreen ? 10 : 14,
                             backgroundColor: showHistoryPanel ? colors.buttonOperator : colors.buttonBg,
                             borderRadius: 10,
                         }}
                         onPress={() => setShowHistoryPanel(!showHistoryPanel)}
                     >
-                        <Text style={{ color: showHistoryPanel ? '#ffffff' : colors.text, fontWeight: '600', fontSize: 20 }}>📋</Text>
+                        <Text style={{ color: showHistoryPanel ? '#ffffff' : colors.text, fontWeight: '600', fontSize: iconSize }}>📋</Text>
                     </TouchableOpacity>
                 </View>
 
@@ -986,13 +1355,13 @@ export default function App() {
                     style={{
                         flexDirection: 'row',
                         justifyContent: 'space-between',
-                        gap: 8,
+                        gap: responsivePadding.button,
                     }}
                 >
                     <TouchableOpacity
                         style={{
                             flex: 1,
-                            paddingVertical: 10,
+                            paddingVertical: responsivePadding.vertical,
                             backgroundColor: historyIndex < history.length - 1 ? colors.buttonOperator : colors.buttonBg,
                             borderRadius: 10,
                             opacity: history.length > 0 ? 1 : 0.5,
@@ -1003,7 +1372,7 @@ export default function App() {
                         <Text style={{
                             color: (historyIndex < history.length - 1 && history.length > 0) ? '#ffffff' : colors.text,
                             fontWeight: 'bold',
-                            fontSize: 16,
+                            fontSize: responsiveFontSizes.topBarText,
                             textAlign: 'center',
                         }}>
                             ← check
@@ -1013,7 +1382,7 @@ export default function App() {
                     <TouchableOpacity
                         style={{
                             flex: 1,
-                            paddingVertical: 10,
+                            paddingVertical: responsivePadding.vertical,
                             backgroundColor: historyIndex >= 0 ? colors.buttonOperator : colors.buttonBg,
                             borderRadius: 10,
                             opacity: historyIndex >= 0 ? 1 : 0.5,
@@ -1024,7 +1393,7 @@ export default function App() {
                         <Text style={{
                             color: (historyIndex >= 0) ? '#ffffff' : colors.text,
                             fontWeight: 'bold',
-                            fontSize: 16,
+                            fontSize: responsiveFontSizes.topBarText,
                             textAlign: 'center',
                         }}>
                             check →
@@ -1039,30 +1408,30 @@ export default function App() {
                         setShowEditMode(!showEditMode);
                         setCursorPos(expression.length);
                     }}
-                    style={theme.display}
+                    style={[theme.display, { padding: responsivePadding.display }]}
                 >
-                    <Text style={{ color: colors.text, fontSize: 12, opacity: 0.7, marginBottom: 8 }}>
+                    <Text style={{ color: colors.text, fontSize: responsiveFontSizes.topBarText, opacity: 0.7, marginBottom: 8 }}>
                         {isScientific ? 'Scientific Mode' : 'Normal Mode'}
                     </Text>
                     {history.length > 0 && (
-                        <Text style={{ ...theme.expressionText, opacity: 0.6, fontSize: 14 }} numberOfLines={1}>
+                        <Text style={{ ...theme.expressionText, opacity: 0.6, fontSize: responsiveFontSizes.topBarText }} numberOfLines={1}>
                             {history[0].expression} = {history[0].result}
                         </Text>
                     )}
                     {showEditMode && expression ? (
                         <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' }}>
-                            <Text style={{ ...theme.expressionText, fontSize: 20 }}>
+                            <Text style={{ ...theme.expressionText, fontSize: responsiveFontSizes.displayExpression }}>
                                 {expression.substring(0, cursorPos)}
-                                <Text style={{ color: '#ff9500', fontWeight: 'bold', fontSize: 24 }}>|</Text>
+                                <Text style={{ color: '#ff9500', fontWeight: 'bold', fontSize: isSmallScreen ? 20 : 24 }}>|</Text>
                                 {expression.substring(cursorPos)}
                             </Text>
                         </View>
                     ) : (
-                        <Text style={theme.expressionText} numberOfLines={3}>
+                        <Text style={[theme.expressionText, { fontSize: responsiveFontSizes.displayExpression }]} numberOfLines={3}>
                             {expression || '0'}
                         </Text>
                     )}
-                    <Text style={theme.resultText} numberOfLines={2}>
+                    <Text style={[result.includes('Error') ? theme.errorText : theme.resultText, { fontSize: result.includes('Error') ? responsiveFontSizes.errorText : responsiveFontSizes.displayResult }]} numberOfLines={3}>
                         {result}
                     </Text>
                 </TouchableOpacity>
@@ -1074,70 +1443,65 @@ export default function App() {
                             backgroundColor: colors.display,
                             borderBottomWidth: 1,
                             borderBottomColor: colors.buttonBg,
-                            paddingHorizontal: 15,
-                            paddingVertical: 10,
+                            paddingHorizontal: responsivePadding.controlPanel,
+                            paddingVertical: responsivePadding.vertical,
                             gap: 8,
                         }}
                     >
-                        <Text style={{ color: colors.text, fontSize: 12, opacity: 0.7 }}>
+                        <Text style={{ color: colors.text, fontSize: responsiveFontSizes.topBarText, opacity: 0.7 }}>
                             Cursor Position: {cursorPos} / {expression.length}
                         </Text>
 
                         {/* Arrow Navigation */}
-                        <View style={{ flexDirection: 'row', gap: 10, marginBottom: 10 }}>
+                        <View style={{ flexDirection: 'row', gap: responsivePadding.button, marginBottom: 10 }}>
                             <TouchableOpacity
-                                onPress={() => setCursorPos(Math.max(0, cursorPos - 1))}
+                                onPress={() => moveLeftByToken()}
                                 style={{
-                                    paddingVertical: 8,
-                                    paddingHorizontal: 12,
+                                    paddingVertical: responsivePadding.vertical,
+                                    paddingHorizontal: isSmallScreen ? 10 : 12,
                                     backgroundColor: colors.buttonOperator,
                                     borderRadius: 8,
                                 }}
                             >
-                                <Text style={{ color: '#ffffff', fontWeight: 'bold', fontSize: 16 }}>← Left</Text>
+                                <Text style={{ color: '#ffffff', fontWeight: 'bold', fontSize: responsiveFontSizes.topBarText }}>← Left</Text>
                             </TouchableOpacity>
 
                             <TouchableOpacity
-                                onPress={() => setCursorPos(Math.min(expression.length, cursorPos + 1))}
+                                onPress={() => moveRightByToken()}
                                 style={{
-                                    paddingVertical: 8,
-                                    paddingHorizontal: 12,
+                                    paddingVertical: responsivePadding.vertical,
+                                    paddingHorizontal: isSmallScreen ? 10 : 12,
                                     backgroundColor: colors.buttonOperator,
                                     borderRadius: 8,
                                 }}
                             >
-                                <Text style={{ color: '#ffffff', fontWeight: 'bold', fontSize: 16 }}>Right →</Text>
+                                <Text style={{ color: '#ffffff', fontWeight: 'bold', fontSize: responsiveFontSizes.topBarText }}>Right →</Text>
                             </TouchableOpacity>
                         </View>
 
-                        <View style={{ flexDirection: 'row', gap: 10 }}>
+                        <View style={{ flexDirection: 'row', gap: responsivePadding.button }}>
                             <TouchableOpacity
-                                onPress={() => {
-                                    if (cursorPos < expression.length) {
-                                        const newExpr = expression.substring(0, cursorPos) + expression.substring(cursorPos + 1);
-                                        setExpression(newExpr);
-                                    }
-                                }}
+                                onPress={() => deleteTokenAtCursor()}
                                 style={{
-                                    paddingVertical: 8,
-                                    paddingHorizontal: 15,
+                                    paddingVertical: responsivePadding.vertical,
+                                    paddingHorizontal: isSmallScreen ? 12 : 15,
                                     backgroundColor: colors.buttonOperator,
                                     borderRadius: 8,
                                 }}
                             >
-                                <Text style={{ color: '#ffffff', fontWeight: '600' }}>Delete</Text>
+                                <Text style={{ color: '#ffffff', fontWeight: '600', fontSize: responsiveFontSizes.topBarText }}>Delete</Text>
                             </TouchableOpacity>
 
                             <TouchableOpacity
                                 onPress={() => setShowEditMode(false)}
                                 style={{
-                                    paddingVertical: 8,
-                                    paddingHorizontal: 15,
+                                    paddingVertical: responsivePadding.vertical,
+                                    paddingHorizontal: isSmallScreen ? 12 : 15,
                                     backgroundColor: colors.buttonBg,
                                     borderRadius: 8,
                                 }}
                             >
-                                <Text style={{ color: colors.text, fontWeight: '600' }}>Done</Text>
+                                <Text style={{ color: colors.text, fontWeight: '600', fontSize: responsiveFontSizes.topBarText }}>Done</Text>
                             </TouchableOpacity>
                         </View>
                     </View>
@@ -1150,7 +1514,7 @@ export default function App() {
                             backgroundColor: colors.display,
                             borderBottomWidth: 1,
                             borderBottomColor: colors.buttonBg,
-                            maxHeight: 150,
+                            maxHeight: isSmallScreen ? 120 : 150,
                         }}
                     >
                         <View
@@ -1158,18 +1522,18 @@ export default function App() {
                                 flexDirection: 'row',
                                 justifyContent: 'space-between',
                                 alignItems: 'center',
-                                paddingHorizontal: 15,
-                                paddingVertical: 8,
+                                paddingHorizontal: responsivePadding.controlPanel,
+                                paddingVertical: responsivePadding.vertical,
                                 borderBottomWidth: 1,
                                 borderBottomColor: colors.buttonBg,
                             }}
                         >
-                            <Text style={{ color: colors.text, fontWeight: 'bold', fontSize: 14 }}>
+                            <Text style={{ color: colors.text, fontWeight: 'bold', fontSize: isSmallScreen ? 12 : 14 }}>
                                 History ({history.length})
                             </Text>
                         </View>
                         <ScrollView
-                            style={{ paddingHorizontal: 15, paddingVertical: 8 }}
+                            style={{ paddingHorizontal: responsivePadding.controlPanel, paddingVertical: responsivePadding.vertical }}
                             nestedScrollEnabled={true}
                         >
                             {history.length > 0 ? (
@@ -1178,7 +1542,7 @@ export default function App() {
                                         key={index}
                                         style={{
                                             color: colors.text,
-                                            fontSize: 12,
+                                            fontSize: isSmallScreen ? 10 : 12,
                                             paddingVertical: 4,
                                             borderBottomWidth: 0.5,
                                             borderBottomColor: colors.buttonBg,
@@ -1188,7 +1552,7 @@ export default function App() {
                                     </Text>
                                 ))
                             ) : (
-                                <Text style={{ color: colors.text, opacity: 0.5, fontSize: 12 }}>
+                                <Text style={{ color: colors.text, opacity: 0.5, fontSize: isSmallScreen ? 10 : 12 }}>
                                     No history yet
                                 </Text>
                             )}
@@ -1198,7 +1562,7 @@ export default function App() {
 
                 {/* Button Grid */}
                 <ScrollView
-                    style={{ flex: 1, paddingHorizontal: 10, paddingTop: 0, paddingBottom: 40 }}
+                    style={{ flex: 1, paddingHorizontal: responsivePadding.horizontal, paddingTop: 0, paddingBottom: 40 }}
                     scrollEnabled={true}
                 >
                     {buttons.map((row, rowIndex) => (
@@ -1207,7 +1571,7 @@ export default function App() {
                             style={{
                                 flexDirection: 'row',
                                 justifyContent: 'space-between',
-                                marginBottom: 5,
+                                marginBottom: buttonMargin,
                             }}
                         >
                             {row.map((btn, btnIndex) => {
@@ -1222,13 +1586,14 @@ export default function App() {
                                             ...buttonStyles,
                                             {
                                                 width: buttonWidth,
-                                                height: 60,
+                                                height: buttonHeight,
+                                                margin: buttonMargin,
                                             },
                                         ]}
                                         onPress={() => handleButtonPress(btn)}
                                         activeOpacity={0.7}
                                     >
-                                        <Text style={textStyles}>{btn}</Text>
+                                        <Text style={[textStyles, { fontSize: responsiveFontSizes.buttonText }]}>{btn}</Text>
                                     </TouchableOpacity>
                                 );
                             })}
