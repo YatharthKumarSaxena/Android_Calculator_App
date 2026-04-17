@@ -1,0 +1,23 @@
+{
+  "expo": {
+    "name": "Calculator App",
+    "slug": "calculator-app",
+    "version": "1.0.0",
+    "sdkVersion": "54.0.0",
+    "assetBundlePatterns": [
+      "**/*"
+    ],
+    "ios": {
+      "supportsTabletMode": true
+    },
+    "android": {
+      "backgroundColor": "#ffffff"
+    },
+    "web": {},
+    "extra": {
+      "eas": {
+        "projectId": "c21b3493-072a-4352-be6d-7dcadc7aaf99"
+      }
+    }
+  }
+}
